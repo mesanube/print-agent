@@ -16,7 +16,7 @@ import { layoutContext, buildReceipt, buildInvoice, buildOrder, buildOrderUpdate
 import { encodeDocument } from './text/text-encoder.js';
 import { buildTextTestPage } from './text/test-page.js';
 import { logoCache, logoMaxWidth } from './text/logo-cache.js';
-import { renderNoticeHtml } from './receipt-format.js';
+import { renderNoticeHtml, destinationTitle, deliveryNotesLabel } from './receipt-format.js';
 
 const TRANSPORTS = { gdi: printBitmapGdi, raw: printBitmapRaw };
 
@@ -429,11 +429,12 @@ const escapeHtml = (s) =>
 // same as the original comanda. Mirrored in text/documents.js buildOrderUpdate.
 export function updateChitHeaderHtml(order, now) {
   const meta = (label, value) => `<div class="meta"><span>${label}</span><span>${escapeHtml(value)}</span></div>`;
-  const title = { delivery: 'DELIVERY', takeout: 'PARA LLEVAR', counter: 'MOSTRADOR' }[order.orderType];
+  const title = destinationTitle(order);
   const destination = title
     ? `<div class="destination">-- ${title} --</div>` +
       (order.deliveryName ? meta('Nombre:', order.deliveryName) : '') +
-      (order.orderType === 'delivery' && order.deliveryAddress ? meta('Dirección:', order.deliveryAddress) : '')
+      (order.orderType === 'delivery' && order.deliveryAddress ? meta('Dirección:', order.deliveryAddress) : '') +
+      (order.deliveryNotes ? `<div><b>${deliveryNotesLabel(order)}</b> ${escapeHtml(order.deliveryNotes)}</div>` : '')
     : meta('Mesa:', order.table || '--') + (order.deliveryName ? meta('Nombre:', order.deliveryName) : '');
   return destination +
     (order.callButton ? meta('Llamador:', order.callButton) : '') +

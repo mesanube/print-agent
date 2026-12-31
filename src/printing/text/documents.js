@@ -15,7 +15,7 @@
 // length prints whole (R8).
 
 import { columnsFor, dotsFor, twoColumns, wrap, center, rule } from './layout.js';
-import { formatPrice, PM_LEGACY_LABELS, DOC_TYPE_LABELS, MISSING_ORDER_MESSAGE, associatedInvoiceLine, invoiceTicketDate, issuerIvaLegend, formatAfipDate, normalizeNotice } from '../receipt-format.js';
+import { formatPrice, PM_LEGACY_LABELS, DOC_TYPE_LABELS, MISSING_ORDER_MESSAGE, destinationTitle, deliveryNotesLabel, splitDeliveryFees, associatedInvoiceLine, invoiceTicketDate, issuerIvaLegend, formatAfipDate, normalizeNotice } from '../receipt-format.js';
 import { generateAfipQRCodeData } from '../qrcode-generator.js';
 
 const money = (amount, { negative = false } = {}) =>
@@ -175,19 +175,18 @@ const soldItems = (order) => (order?.items || []).filter((item) => (item.quantit
 const itemName = (item) => item.menuItem?.name || item.name || 'Unknown Item';
 const itemPrice = (item) => Number(item.menuItem?.price || item.price || 0);
 
-const DESTINATION_TITLES = { delivery: 'DELIVERY', takeout: 'PARA LLEVAR', counter: 'MOSTRADOR' };
-
-// Banner title plus customer data of a delivery / para llevar / mostrador order.
+// Banner title plus customer data of a delivery / para llevar / mostrador / web order.
 function destinationDetails(doc, order) {
-  doc.centered(`-- ${DESTINATION_TITLES[order.orderType]} --`, { bold: true });
+  doc.centered(`-- ${destinationTitle(order)} --`, { bold: true });
   if (order.deliveryName) doc.field('Nombre:', order.deliveryName, { bold: true });
   if (order.orderType === 'delivery' && order.deliveryAddress) doc.field('Dirección:', order.deliveryAddress, { bold: true });
+  if (order.deliveryNotes) doc.paragraph(`${deliveryNotesLabel(order)} ${order.deliveryNotes}`, { bold: true });
 }
 
 // The kitchen always needs the order type. A ticket already says it on its Mesa
 // row, so it only takes the banner when there is customer data to show.
 function destinationBanner(doc, order, { always = false } = {}) {
-  if (!DESTINATION_TITLES[order.orderType]) return;
+  if (!destinationTitle(order)) return;
   if (!always && !order.deliveryName && !(order.orderType === 'delivery' && order.deliveryAddress)) return;
   destinationDetails(doc, order);
   doc.rule();
@@ -195,7 +194,7 @@ function destinationBanner(doc, order, { always = false } = {}) {
 
 // Name of an order without a banner to carry it (dine-in).
 function customerNameRow(doc, order) {
-  if (order.deliveryName && !DESTINATION_TITLES[order.orderType]) doc.field('Nombre:', order.deliveryName, { bold: true });
+  if (order.deliveryName && !destinationTitle(order)) doc.field('Nombre:', order.deliveryName, { bold: true });
 }
 
 function customerItems(doc, order) {
@@ -331,7 +330,7 @@ export function buildOrderUpdate({ order = {}, lines = [], notice }, ctx) {
   doc.notice(notice);
   doc.centered('** ACTUALIZACION **', { bold: true, invert: true, height: 2 });
   doc.centered(`#${order.dailyOrderNumber || '--'}`, { bold: true, width: 2, height: 2 });
-  if (DESTINATION_TITLES[order.orderType]) {
+  if (destinationTitle(order)) {
     destinationDetails(doc, order);
   } else {
     doc.field('Mesa:', order.table || '--', { bold: true });
@@ -376,11 +375,23 @@ function salesByMethodRows(doc, sales) {
   for (const m of byMethod) doc.row(PM_LEGACY_LABELS[m.name] || m.name || 'Sin especificar', money(m.total));
 }
 
+// Total of the sales block, with the delivery fees apart when there are. Mirrors salesTotalLines in
+// template-manager.js.
+function salesTotalRows(doc, sales) {
+  const { deliveryFees, productSales, totalLabel } = splitDeliveryFees(sales);
+  if (deliveryFees > 0) {
+    doc.row('Ventas de productos', money(productSales));
+    doc.row('Envíos', money(deliveryFees));
+  }
+  doc.row(totalLabel, money(sales.total), { bold: true });
+}
+
 function discountSummary(doc, sales) {
   const discounts = Number(sales?.totalDiscounts) || 0;
   if (discounts <= 0) return;
-  const net = Number(sales?.total) || 0;
-  const gross = Number(sales?.grossRevenue) || net + discounts;
+  const { deliveryFees, productSales: net } = splitDeliveryFees(sales);
+  // A discount never applies to the delivery, so its fees are out of both figures and of the rate.
+  const gross = (Number(sales?.grossRevenue) || net + deliveryFees + discounts) - deliveryFees;
   const rate = gross > 0 ? (discounts / gross) * 100 : 0;
   doc.rule();
   doc.line('Descuentos otorgados', { bold: true });
@@ -484,7 +495,7 @@ export function buildCashClose({ summary = {}, restaurant = {} }, ctx) {
   doc.rule('=');
   doc.line('Ventas (netas)', { bold: true });
   salesByMethodRows(doc, sales);
-  doc.row('Total ventas', money(sales.total), { bold: true });
+  salesTotalRows(doc, sales);
   discountSummary(doc, sales);
   internalConsumptionRows(doc, sales);
   cancellationsRows(doc, summary.cancellations);
@@ -574,7 +585,7 @@ export function buildDayZ({ summary = {}, restaurant = {} }, ctx) {
   doc.rule('=');
   doc.line('Ventas del dia (netas)', { bold: true });
   salesByMethodRows(doc, sales);
-  doc.row('Total ventas', money(sales.total), { bold: true });
+  salesTotalRows(doc, sales);
   discountSummary(doc, sales);
   internalConsumptionRows(doc, sales);
 

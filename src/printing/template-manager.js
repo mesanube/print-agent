@@ -9,7 +9,7 @@ import {
   generateAfipQRCodePngHTML,
 } from './qrcode-generator.js';
 import { getLogoAsBase64 } from '../shared/file-helpers.js';
-import { formatPrice, PM_LEGACY_LABELS, DOC_TYPE_LABELS, MISSING_ORDER_MESSAGE, associatedInvoiceLine, invoiceTicketDate, issuerIvaLegend, formatAfipDate, renderNoticeHtml } from './receipt-format.js';
+import { formatPrice, PM_LEGACY_LABELS, DOC_TYPE_LABELS, MISSING_ORDER_MESSAGE, destinationTitle, deliveryNotesLabel, splitDeliveryFees, associatedInvoiceLine, invoiceTicketDate, issuerIvaLegend, formatAfipDate, renderNoticeHtml } from './receipt-format.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +56,14 @@ function salesByMethodLines(sales) {
   }).join('');
 }
 
+// Total of the sales block. The delivery fees are money of the caja but not sales of products, so
+// they go apart when there are. Mirrors salesTotalRows in text/documents.js.
+function salesTotalLines(sales) {
+  const { deliveryFees, productSales, totalLabel } = splitDeliveryFees(sales);
+  const split = deliveryFees > 0 ? moneyRow('Ventas de productos', productSales) + moneyRow('Envíos', deliveryFees) : '';
+  return split + moneyRow(totalLabel, sales.total || 0, { emph: true });
+}
+
 // Discount summary block (MES-119 / Fase 1). Discounts are applied at the order
 // level (not per payment method), so the per-method breakdown above is always net.
 // This block makes the precio-lista -> descuentos -> total cobrado relationship
@@ -65,8 +73,9 @@ function salesByMethodLines(sales) {
 function discountBlock(sales) {
   const discounts = Number(sales?.totalDiscounts) || 0;
   if (discounts <= 0) return '';
-  const net = Number(sales?.total) || 0;
-  const gross = Number(sales?.grossRevenue) || net + discounts;
+  const { deliveryFees, productSales: net } = splitDeliveryFees(sales);
+  // A discount never applies to the delivery, so its fees are out of both figures and of the rate.
+  const gross = (Number(sales?.grossRevenue) || net + deliveryFees + discounts) - deliveryFees;
   const count = Number(sales?.discountCount) || 0;
   const rate = gross > 0 ? (discounts / gross) * 100 : 0;
   const rateStr = `${rate.toFixed(1).replace('.', ',')}%`;
@@ -190,7 +199,7 @@ export async function renderCashCloseHtml(summary, restaurantData) {
     `<div class="divider-strong"></div>` +
     `<div class="section-title">Ventas (netas)</div>` +
     salesByMethodLines(sales) +
-    moneyRow('Total ventas', sales.total || 0, { emph: true }) +
+    salesTotalLines(sales) +
     discountBlock(sales) +
     internalConsumptionBlock(sales) +
     cancellationsBlock(summary.cancellations);
@@ -349,7 +358,7 @@ export async function renderDayZHtml(summary, restaurantData) {
     `<div class="divider-strong"></div>` +
     `<div class="section-title">Ventas del dia (netas)</div>` +
     salesByMethodLines(sales) +
-    moneyRow('Total ventas', sales.total || 0, { emph: true }) +
+    salesTotalLines(sales) +
     discountBlock(sales) +
     internalConsumptionBlock(sales);
 
@@ -509,7 +518,7 @@ export async function generateHtmlFromTemplate(orderData, restaurantData, templa
     // Order-type banner. The kitchen always needs it; a customer document already
     // says the type on its Mesa row, so it only takes the banner when there is
     // customer data to show.
-    const bannerTitle = { delivery: 'DELIVERY', takeout: 'PARA LLEVAR', counter: 'MOSTRADOR' }[orderData.orderType];
+    const bannerTitle = destinationTitle(orderData);
     const bannerAddress = orderData.orderType === 'delivery' ? orderData.deliveryAddress : null;
     const bannerRow = (label, value) =>
       `<div style="display: flex; justify-content: space-between; gap: 8px;"><span>${label}</span><span style="text-align: right;">${escapeHtml(value)}</span></div>`;
@@ -520,6 +529,7 @@ export async function generateHtmlFromTemplate(orderData, restaurantData, templa
         `<div style="margin-bottom: 4px; font-size: 15px;">-- ${bannerTitle} --</div>` +
         (orderData.deliveryName ? bannerRow('Nombre:', orderData.deliveryName) : '') +
         (bannerAddress ? bannerRow('Direcci\u00f3n:', bannerAddress) : '') +
+        (orderData.deliveryNotes ? `<div><b>${deliveryNotesLabel(orderData)}</b> ${escapeHtml(orderData.deliveryNotes)}</div>` : '') +
         '</div>';
     }
 
@@ -579,12 +589,14 @@ export async function generateHtmlFromTemplate(orderData, restaurantData, templa
       .replace('{{order.waiter}}', escapeHtml(orderData.waiter?.name || '--'))
       .replace('{{order.date}}', escapeHtml(orderDate.toLocaleDateString()))
       .replace('{{order.time}}', escapeHtml(orderDate.toLocaleTimeString()))
-      .replace('{{order.items}}', itemsHtml)
+      // Replacer functions: a customer types these notes from the online store, and in a replacement
+      // string "$$" or "$&" are patterns, not text.
+      .replace('{{order.items}}', () => itemsHtml)
       .replace('{{order.discountBlock}}', discountBlockHtml)
       .replace('{{order.total}}', formatPrice(Number(orderData.orderTotal) || 0))
       .replace('{{order.dailyOrderNumber}}', escapeHtml(orderData.dailyOrderNumber || orderData.orderNumber || '#--'))
-      .replace('{{order.notesBlock}}', orderData.notes ? `<b>NOTAS:</b> <i>${escapeHtml(orderData.notes)}</i><div class="line"></div>` : '')
-      .replace('{{order.deliveryInfo}}', deliveryInfoHtml)
+      .replace('{{order.notesBlock}}', () => (orderData.notes ? `<b>NOTAS:</b> <i>${escapeHtml(orderData.notes)}</i><div class="line"></div>` : ''))
+      .replace('{{order.deliveryInfo}}', () => deliveryInfoHtml)
 
     // Replace invoice data placeholders (only if invoiceData is provided)
     if (invoiceData) {

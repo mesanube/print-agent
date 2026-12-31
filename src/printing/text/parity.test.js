@@ -223,6 +223,41 @@ describe('HTML and text renderers print the same information', () => {
     expectInBoth(html, buildOrder({ order: noName, restaurant }, ctx), [`-- ${title} --`]);
   });
 
+  describe('pedido web', () => {
+    const webOrder = {
+      ...order, table: undefined, salesChannel: 'onlineStore', deliveryName: 'Juan', deliveryAddress: 'Roca 1',
+      notes: 'sin cubiertos', deliveryNotes: 'el timbre no anda',
+    };
+
+    it.each([
+      ['delivery', '-- DELIVERY WEB --', 'Notas para la entrega: el timbre no anda'],
+      ['counter', '-- RETIRO WEB --', 'Notas para el retiro: el timbre no anda'],
+    ])('de %s: la comanda y el ticket llevan el titulo web y las notas de la entrega', async (orderType, title, deliveryNotes) => {
+      const web = { ...webOrder, orderType };
+      const comanda = await generateHtmlFromTemplate(web, restaurant, 'modern-order.html', 'order');
+      expectInBoth(comanda, buildOrder({ order: web, restaurant }, ctx), [title, deliveryNotes, 'NOTAS: sin cubiertos']);
+      const ticket = await generateHtmlFromTemplate(web, restaurant, 'modern-receipt.html', 'receipt');
+      expectInBoth(ticket, buildReceipt({ order: web, restaurant }, ctx), [title, deliveryNotes]);
+      expect(htmlText(comanda)).not.toContain('MOSTRADOR');
+    });
+
+    it('sin notas de la entrega, ninguno imprime la etiqueta', async () => {
+      const web = { ...webOrder, orderType: 'delivery', deliveryNotes: undefined };
+      const html = await generateHtmlFromTemplate(web, restaurant, 'modern-order.html', 'order');
+      expect(htmlText(html)).not.toContain('Notas para');
+      expect(blocksText(buildOrder({ order: web, restaurant }, ctx))).not.toContain('Notas para');
+    });
+
+    // A customer writes these from the store: "$$" and "$&" are replacement patterns of String.replace.
+    it('lo que escribe el cliente sale tal cual y escapado', async () => {
+      const web = { ...webOrder, orderType: 'delivery', notes: 'A $$ $& <b>x</b>', deliveryNotes: 'B $$ $& <b>y</b>', items: [{ name: 'Flan', quantity: 1, note: 'C $$ $&' }] };
+      const html = await generateHtmlFromTemplate(web, restaurant, 'modern-order.html', 'order');
+      expect(html).toContain('A $$ $&amp; &lt;b&gt;x&lt;/b&gt;');
+      expect(html).toContain('C $$ $&amp;');
+      expect(html).toContain('B $$ $&amp; &lt;b&gt;y&lt;/b&gt;');
+    });
+  });
+
   // KTD11: the generic notice (title + lines) is drawn at the top of every ticket by both renderers.
   describe('aviso generico', () => {
     const notice = { title: 'ATRASADA', lines: ['Comandado a las: 21:10', 'Hora actual: 21:35'] };
@@ -385,6 +420,41 @@ describe('HTML and text renderers print the same information', () => {
       expect(blocksText(blocks)).not.toContain('Consumo interno');
     }
   });
+
+  describe('envios cobrados', () => {
+    const withFees = { ...sales, deliveryFees: 6000 };
+    const both = async (salesOf) => {
+      const close = { sales: salesOf };
+      const z = { businessDate: '2026-09-29', sales: salesOf };
+      return [
+        [await renderCashCloseHtml(close, restaurant), buildCashClose({ summary: close, restaurant }, ctx)],
+        [await renderDayZHtml(z, restaurant), buildDayZ({ summary: z, restaurant }, ctx)],
+      ];
+    };
+    // 50.000 collected: 44.000 of products and 6.000 of deliveries. With 5.000 of discounts the
+    // products were 49.000 before them, and the rate is over that.
+    it('cierre y Z: van aparte de los productos, con las mismas cifras que la pantalla', async () => {
+      for (const [html, blocks] of await both(withFees)) {
+        expectInBoth(html, blocks, [
+          'Ventas de productos $44.000,00', 'Envíos $6.000,00', 'Total cobrado $50.000,00',
+          'Ventas brutas $49.000,00', 'Ventas netas $44.000,00', 'Tasa de descuento 10,2%',
+        ]);
+        expect(htmlText(html)).not.toContain('Total ventas');
+        expect(blocksText(blocks)).not.toContain('Total ventas');
+      }
+    });
+
+    it.each([['en cero', 0], ['de un cierre anterior al campo', undefined]])('%s: se imprime como siempre', async (_name, deliveryFees) => {
+      for (const [html, blocks] of await both({ ...sales, deliveryFees })) {
+        expectInBoth(html, blocks, ['Total ventas $50.000,00', 'Ventas brutas $55.000,00', 'Ventas netas $50.000,00']);
+        for (const text of [htmlText(html), blocksText(blocks)]) {
+          expect(text).not.toContain('Envíos');
+          expect(text).not.toContain('Ventas de productos');
+        }
+      }
+    });
+  });
+
   const cancellations = { orderCount: 2, unitCount: 5, cost: 1200, costIncomplete: false, saleValue: 5000 };
 
   it('cierre con anulaciones: ambos imprimen el bloque con las mismas cifras', async () => {

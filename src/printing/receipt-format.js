@@ -27,6 +27,45 @@ export const PM_LEGACY_LABELS = {
 
 export const DOC_TYPE_LABELS = { remito: 'Remito', invoice: 'Factura', receipt: 'Recibo', other: 'Otro' };
 
+const DESTINATION_TITLES = { delivery: 'DELIVERY', takeout: 'PARA LLEVAR', counter: 'MOSTRADOR' };
+// A web pickup is a counter order for the POS, but nobody is waiting at the counter for it.
+const WEB_DESTINATION_TITLES = { delivery: 'DELIVERY WEB', counter: 'RETIRO WEB' };
+
+/**
+ * Title of the banner of an order that is not for a table. `salesChannel` marks a web order; a
+ * Mesanube that predates it sends none, and the order keeps the title of its type.
+ * @param {{ orderType?: string, salesChannel?: string }} order
+ * @returns {string|undefined} undefined for a dine-in order
+ */
+export function destinationTitle(order) {
+  return (order.salesChannel && WEB_DESTINATION_TITLES[order.orderType]) || DESTINATION_TITLES[order.orderType];
+}
+
+/**
+ * Label of `order.deliveryNotes`, what the customer of a web order wrote about the delivery or the
+ * pickup. Apart from `order.notes`, which are for the kitchen.
+ * @param {{ orderType?: string }} order
+ * @returns {string}
+ */
+export function deliveryNotesLabel(order) {
+  return order.orderType === 'delivery' ? 'Notas para la entrega:' : 'Notas para el retiro:';
+}
+
+/**
+ * Splits what was collected into products and delivery fees, which are part of every total of the
+ * summary but are not sales of products. The same figures as the shift detail of Mesanube.
+ * @param {{ total?: number, deliveryFees?: number, totalDiscounts?: number }} sales
+ * @returns {{ deliveryFees: number, productSales: number, totalLabel: string }}
+ */
+export function splitDeliveryFees(sales) {
+  const deliveryFees = Number(sales?.deliveryFees) || 0;
+  return {
+    deliveryFees,
+    productSales: (Number(sales?.total) || 0) - deliveryFees,
+    totalLabel: deliveryFees > 0 ? 'Total cobrado' : 'Total ventas',
+  };
+}
+
 export const MISSING_ORDER_MESSAGE = 'Falta el pedido del comprobante';
 
 /**
