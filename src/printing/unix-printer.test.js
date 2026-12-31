@@ -22,6 +22,29 @@ beforeEach(() => {
   written.length = 0;
 });
 
+describe('unix printer web order', () => {
+  const web = { dailyOrderNumber: 7, salesChannel: 'onlineStore', deliveryName: 'Juan', deliveryAddress: 'Roca 1', deliveryNotes: 'el timbre no anda' };
+
+  it.each([
+    ['delivery', '-- DELIVERY WEB --', 'Notas para la entrega: el timbre no anda'],
+    ['counter', '-- RETIRO WEB --', 'Notas para el retiro: el timbre no anda'],
+  ])('%s: the comanda and its update carry the web title and the delivery notes', async (orderType, title, deliveryNotes) => {
+    await printOrder({ order: { ...web, orderType } });
+    await printOrderUpdate({ order: { ...web, orderType }, lines: [] });
+    for (const text of written) {
+      expect(text).toContain(`${title}\n`);
+      expect(text).toContain(`${deliveryNotes}\n`);
+    }
+    expect(written).toHaveLength(2);
+  });
+
+  it('a counter order of the house still says MOSTRADOR', async () => {
+    await printOrder({ order: { dailyOrderNumber: 7, orderType: 'counter' } });
+    expect(written[0]).toContain('-- MOSTRADOR --');
+    expect(written[0]).not.toContain('WEB');
+  });
+});
+
 describe('unix printer notice', () => {
   const prints = {
     receipt: (extra = {}) => printReceipt({ order, restaurant: { name: 'Bar' }, ...extra }),

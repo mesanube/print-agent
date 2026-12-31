@@ -6,7 +6,7 @@ import os from 'os';
 import { randomUUID } from 'crypto';
 import { getSelectedPrinter } from '../core/store.js';
 import { getSystemPrinters } from './printer-manager.js';
-import { normalizeNotice } from './receipt-format.js';
+import { normalizeNotice, destinationTitle, deliveryNotesLabel } from './receipt-format.js';
 
 const execAsync = promisify(exec);
 
@@ -52,13 +52,14 @@ function noticeText(notice) {
   return `${[n.title, ...n.lines].filter(Boolean).join('\n')}\n================\n`;
 }
 
-// Banner and customer data of a delivery / para llevar / mostrador order, or ''.
+// Banner and customer data of a delivery / para llevar / mostrador / web order, or ''.
 function destinationBannerText(order) {
-  const title = { delivery: 'DELIVERY', takeout: 'PARA LLEVAR', counter: 'MOSTRADOR' }[order.orderType];
+  const title = destinationTitle(order);
   if (!title) return '';
   return `-- ${title} --\n` +
     (order.deliveryName ? `Nombre: ${order.deliveryName}\n` : '') +
-    (order.orderType === 'delivery' && order.deliveryAddress ? `Dirección: ${order.deliveryAddress}\n` : '');
+    (order.orderType === 'delivery' && order.deliveryAddress ? `Dirección: ${order.deliveryAddress}\n` : '') +
+    (order.deliveryNotes ? `${deliveryNotesLabel(order)} ${order.deliveryNotes}\n` : '');
 }
 
 export async function printReceipt(data, printerName = null) {

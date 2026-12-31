@@ -146,6 +146,19 @@ describe('update chit header in image mode', () => {
     }
     expect(html).toContain('-- DELIVERY --');
   });
+
+  it.each([
+    ['delivery', '-- DELIVERY WEB --', 'Notas para la entrega:'],
+    ['counter', '-- RETIRO WEB --', 'Notas para el retiro:'],
+  ])('a web order for %s: same title and delivery notes as the text chit', (orderType, title, label) => {
+    const order = { orderType, salesChannel: 'onlineStore', deliveryName: 'JUAN', deliveryNotes: 'timbre <b>roto</b>' };
+    const html = updateChitHeaderHtml(order, new Date());
+    const text = buildOrderUpdate({ order, lines: [] }, layoutContext({ paper: '80mm' })).map((b) => b.text).join('\n');
+    expect(html).toContain(title);
+    expect(html).toContain(`<b>${label}</b> timbre &lt;b&gt;roto&lt;/b&gt;`);
+    expect(text).toContain(title);
+    expect(text).toContain(`${label} timbre <b>roto</b>`);
+  });
 });
 
 // KTD11: a notice { title, lines } on the print body is drawn at the top of any ticket.
