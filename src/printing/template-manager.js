@@ -589,12 +589,12 @@ export async function generateHtmlFromTemplate(orderData, restaurantData, templa
       .replace('{{order.waiter}}', escapeHtml(orderData.waiter?.name || '--'))
       .replace('{{order.date}}', escapeHtml(orderDate.toLocaleDateString()))
       .replace('{{order.time}}', escapeHtml(orderDate.toLocaleTimeString()))
-      .replace('{{order.items}}', itemsHtml)
+      // Replacer functions: a customer types these notes from the online store, and in a replacement
+      // string "$$" or "$&" are patterns, not text.
+      .replace('{{order.items}}', () => itemsHtml)
       .replace('{{order.discountBlock}}', discountBlockHtml)
       .replace('{{order.total}}', formatPrice(Number(orderData.orderTotal) || 0))
       .replace('{{order.dailyOrderNumber}}', escapeHtml(orderData.dailyOrderNumber || orderData.orderNumber || '#--'))
-      // Replacer functions: a customer types these from the online store, and in a replacement
-      // string "$$" or "$&" are patterns, not text.
       .replace('{{order.notesBlock}}', () => (orderData.notes ? `<b>NOTAS:</b> <i>${escapeHtml(orderData.notes)}</i><div class="line"></div>` : ''))
       .replace('{{order.deliveryInfo}}', () => deliveryInfoHtml)
 

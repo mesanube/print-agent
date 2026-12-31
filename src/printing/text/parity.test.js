@@ -250,9 +250,10 @@ describe('HTML and text renderers print the same information', () => {
 
     // A customer writes these from the store: "$$" and "$&" are replacement patterns of String.replace.
     it('lo que escribe el cliente sale tal cual y escapado', async () => {
-      const web = { ...webOrder, orderType: 'delivery', notes: 'A $$ $& <b>x</b>', deliveryNotes: 'B $$ $& <b>y</b>' };
+      const web = { ...webOrder, orderType: 'delivery', notes: 'A $$ $& <b>x</b>', deliveryNotes: 'B $$ $& <b>y</b>', items: [{ name: 'Flan', quantity: 1, note: 'C $$ $&' }] };
       const html = await generateHtmlFromTemplate(web, restaurant, 'modern-order.html', 'order');
       expect(html).toContain('A $$ $&amp; &lt;b&gt;x&lt;/b&gt;');
+      expect(html).toContain('C $$ $&amp;');
       expect(html).toContain('B $$ $&amp; &lt;b&gt;y&lt;/b&gt;');
     });
   });
